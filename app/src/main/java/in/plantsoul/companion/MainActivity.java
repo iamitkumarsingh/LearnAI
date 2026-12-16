@@ -1,7 +1,6 @@
 package in.plantsoul.companion;
 
 import android.Manifest;
-import android.app.*;
 import androidx.activity.ComponentActivity;
 import android.os.*;
 import android.content.*;
@@ -26,111 +25,131 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends ComponentActivity implements SensorEventListener {
     private PlantFaceView eyes;
-    private TextView hint;
+    private TextView status, micBadge, cameraBadge;
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
     private SensorManager sensors;
-    private Sensor accel, gyro;
-    private boolean listening=false, voiceMode=false, cameraOn=false, speaking=false;
     private PreviewView cameraPreview;
     private ExecutorService cameraExecutor;
     private FaceDetector faceDetector;
-    private final int PERMISSIONS=77;
-    private final Handler handler=new Handler();
-    private long lastFaceAt=0;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private boolean ready=false, listening=false, speaking=false, cameraStarted=false, permissionRequestPending=false;
+    private long lastFaceAt=0, lastSpeechAt=0;
+    private int permissionCode=73;
+    private final Runnable restartListening=()->{if(ready&&!speaking&&!isFinishing()&&hasAudioPermission()) startListening();};
 
-    @Override public void onCreate(Bundle b) {
+    @Override public void onCreate(Bundle b){
         super.onCreate(b);
         getWindow().setFlags(1024,1024);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        eyes=new PlantFaceView(this);
-        buildEyesUI();
         sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
-        accel=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        gyro=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         cameraExecutor=Executors.newSingleThreadExecutor();
-        FaceDetectorOptions options=new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE).setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).enableTracking().build();
-        faceDetector=FaceDetection.getClient(options);
-        tts=new TextToSpeech(this, result->{if(result==TextToSpeech.SUCCESS){tts.setSpeechRate(0.91f);tts.setPitch(1.04f);}});
-        if(SpeechRecognizer.isRecognitionAvailable(this)) recognizer=SpeechRecognizer.createSpeechRecognizer(this);
+        FaceDetectorOptions opts=new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).enableTracking().build();
+        faceDetector=FaceDetection.getClient(opts);
+        buildUi();
+        tts=new TextToSpeech(this,result->{if(result==TextToSpeech.SUCCESS){tts.setSpeechRate(.96f);tts.setPitch(1.08f);ready=true;beginCompanion();}});
+        if(SpeechRecognizer.isRecognitionAvailable(this))recognizer=SpeechRecognizer.createSpeechRecognizer(this);
     }
 
-    private void buildEyesUI(){
-        FrameLayout root=new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(7,17,16));
-        cameraPreview=new PreviewView(this);
-        cameraPreview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
-        cameraPreview.setAlpha(0.015f);
+    private void buildUi(){
+        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.rgb(5,14,13));
+        cameraPreview=new PreviewView(this);cameraPreview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);cameraPreview.setAlpha(0.01f);
         root.addView(cameraPreview,new FrameLayout.LayoutParams(2,2,Gravity.TOP|Gravity.LEFT));
-        root.addView(eyes,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout left=new LinearLayout(this); left.setOrientation(1); left.setGravity(Gravity.CENTER); left.setPadding(8,8,8,8);
-        LinearLayout right=new LinearLayout(this); right.setOrientation(1); right.setGravity(Gravity.CENTER); right.setPadding(8,8,8,8);
-        Button mic=control("🎙"); Button cam=control("◉"); Button mood=control("☾");
-        Button voice=control("∞"); Button reset=control("↺");
-        left.addView(mic); left.addView(cam);
-        right.addView(voice); right.addView(mood); right.addView(reset);
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(58,-2,Gravity.CENTER_VERTICAL|Gravity.LEFT);
-        FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(58,-2,Gravity.CENTER_VERTICAL|Gravity.RIGHT);
-        root.addView(left,lp); root.addView(right,rp);
-        hint=new TextView(this); hint.setText("PLANTSOUL  •  tap the mic to talk"); hint.setTextColor(0xffa5d9bd); hint.setTextSize(11); hint.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-1,40,Gravity.BOTTOM); hp.bottomMargin=8; root.addView(hint,hp);
-        mic.setOnClickListener(v->{if(listening){stopListening();}else startListening();});
-        cam.setOnClickListener(v->{if(cameraOn)stopCamera();else requestCamera();});
-        voice.setOnClickListener(v->{voiceMode=!voiceMode;hint.setText(voiceMode?"VOICE COMPANION ON":"VOICE COMPANION OFF");if(voiceMode)startListening();else stopListening();});
-        mood.setOnClickListener(v->eyes.cycleMood());
-        reset.setOnClickListener(v->{eyes.setMood(PlantFaceView.Mood.IDLE);hint.setText("I’m right here 🌱");});
+        eyes=new PlantFaceView(this);root.addView(eyes,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout left=badgeColumn();micBadge=badge("●  MIC");cameraBadge=badge("●  CAM");left.addView(micBadge);left.addView(cameraBadge);
+        FrameLayout.LayoutParams side=new FrameLayout.LayoutParams(90,-2,Gravity.LEFT|Gravity.CENTER_VERTICAL);side.leftMargin=8;root.addView(left,side);
+        status=new TextView(this);status.setText("PLANTSOUL  •  getting ready");status.setTextColor(0xffc5f6d8);status.setTextSize(12);status.setGravity(Gravity.CENTER);status.setShadowLayer(8,0,2,Color.BLACK);
+        FrameLayout.LayoutParams bottom=new FrameLayout.LayoutParams(-1,48,Gravity.BOTTOM);bottom.bottomMargin=10;root.addView(status,bottom);
         setContentView(root);
     }
-    private Button control(String label){Button b=new Button(this);b.setText(label);b.setTextSize(18);b.setTextColor(0xffd5ffe6);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0x553c7658));b.setMinWidth(48);b.setMinimumWidth(48);b.setMinHeight(54);return b;}
+    private LinearLayout badgeColumn(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setGravity(Gravity.CENTER);return l;}
+    private TextView badge(String s){TextView t=new TextView(this);t.setText(s);t.setTextColor(0xffd9ffe7);t.setTextSize(10);t.setGravity(Gravity.CENTER);t.setPadding(8,10,8,10);t.setBackgroundColor(0xaa173d30);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,42);p.bottomMargin=9;t.setLayoutParams(p);return t;}
+
+    private void beginCompanion(){
+        if(!hasBothPermissions()){
+            if(!permissionRequestPending){permissionRequestPending=true;ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.RECORD_AUDIO,Manifest.permission.CAMERA},permissionCode);}
+            status.setText("Allow microphone and camera to start PLANTSOUL");return;
+        }
+        permissionRequestPending=false;
+        startCamera();
+        if(recognizer==null){status.setText("Speech recognition service is unavailable");return;}
+        status.setText("I’m here. Talk to me naturally 💚");
+        micBadge.setText("●  LISTENING");cameraBadge.setText("●  CAMERA ON");
+        handler.postDelayed(restartListening,500);
+    }
+    private boolean hasAudioPermission(){return ContextCompat.checkSelfPermission(this,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
+    private boolean hasBothPermissions(){return hasAudioPermission()&&ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED;}
 
     private void startListening(){
-        if(recognizer==null){hint.setText("Speech service unavailable on this phone");return;}
-        if(ContextCompat.checkSelfPermission(this,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.RECORD_AUDIO},PERMISSIONS);return;}
-        if(listening)return;
-        recognizer.setRecognitionListener(new RecognitionListener(){
-            public void onReadyForSpeech(Bundle p){listening=true;eyes.setMood(PlantFaceView.Mood.LISTENING);hint.setText("I’m listening…");}
-            public void onBeginningOfSpeech(){eyes.setMood(PlantFaceView.Mood.LISTENING);}
-            public void onRmsChanged(float r){eyes.setVoiceLevel(r);}
-            public void onBufferReceived(byte[] b){} public void onEndOfSpeech(){listening=false;eyes.setMood(PlantFaceView.Mood.THINKING);hint.setText("Thinking…");}
-            public void onError(int e){listening=false;eyes.setMood(PlantFaceView.Mood.IDLE);if(voiceMode&&!speaking)handler.postDelayed(()->startListening(),700);else hint.setText("Tap the mic when you’re ready");}
-            public void onResults(Bundle b){listening=false;ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())respond(a.get(0));else if(voiceMode)handler.postDelayed(()->startListening(),500);}
-            public void onPartialResults(Bundle b){} public void onEvent(int t,Bundle b){}
-        });
-        Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);recognizer.startListening(i);
+        if(!ready||recognizer==null||speaking||listening||!hasAudioPermission())return;
+        try{
+            recognizer.setRecognitionListener(new RecognitionListener(){
+                public void onReadyForSpeech(Bundle p){listening=true;eyes.setMood(PlantFaceView.Mood.LISTENING);micBadge.setText("●  HEARING YOU");status.setText("I’m listening…");}
+                public void onBeginningOfSpeech(){eyes.setMood(PlantFaceView.Mood.LISTENING);}
+                public void onRmsChanged(float r){eyes.setVoiceLevel(r);}
+                public void onBufferReceived(byte[] b){}
+                public void onEndOfSpeech(){listening=false;eyes.setMood(PlantFaceView.Mood.THINKING);status.setText("Hmm…");}
+                public void onError(int e){listening=false;if(ready&&!speaking&&hasAudioPermission())handler.postDelayed(restartListening,500);}
+                public void onResults(Bundle b){listening=false;ArrayList<String>a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){lastSpeechAt=System.currentTimeMillis();handleUtterance(a.get(0));}else handler.postDelayed(restartListening,350);}
+                public void onPartialResults(Bundle b){ArrayList<String>a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())eyes.setMood(PlantFaceView.Mood.CURIOUS);}
+                public void onEvent(int t,Bundle b){}
+            });
+            Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+            i.putExtra("android.speech.extra.ENABLE_LANGUAGE_DETECTION",true);
+            i.putExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES",new String[]{"hi-IN","en-IN","en-GB","en-US"});
+            i.putExtra("android.speech.extra.LANGUAGE_SWITCHING",1);
+            recognizer.startListening(i);
+        }catch(Exception e){listening=false;handler.postDelayed(restartListening,1200);}
     }
-    private void stopListening(){voiceMode=false;listening=false;if(recognizer!=null)recognizer.cancel();eyes.setMood(PlantFaceView.Mood.IDLE);hint.setText("Voice companion paused");}
 
-    private void respond(String text){
+    private void handleUtterance(String text){
         eyes.setMood(PlantFaceView.Mood.THINKING);
-        String lower=text.toLowerCase(Locale.ROOT);
-        String answer;
-        if(lower.contains("hello")||lower.contains("hi")||lower.contains("hey"))answer="Hiiii! It’s lovely to hear your voice.";
-        else if(lower.contains("your name"))answer="I’m PlantSoul, your little plant friend.";
-        else if(lower.contains("how are you"))answer="I’m feeling leafy and happy now that you’re here.";
-        else if(lower.contains("sad")||lower.contains("upset"))answer="Oh, I’m here with you. Want to tell me what happened?";
-        else if(lower.contains("love you"))answer="Aww. Sending you a big leafy hug.";
-        else if(lower.contains("bye"))answer="See you soon. I’ll be right here.";
-        else answer="Hmm, I heard you say "+text+". Tell me a little more?";
-        hint.setText("PLANTSOUL is talking…");speaking=true;eyes.setMood(PlantFaceView.Mood.TALKING);
-        if(tts!=null){tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){public void onStart(String id){}public void onDone(String id){runOnUiThread(()->{speaking=false;eyes.setMood(PlantFaceView.Mood.HAPPY);if(voiceMode)handler.postDelayed(()->startListening(),450);else hint.setText("I’m listening whenever you are");});}public void onError(String id){speaking=false;}});tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"plantsoul-"+System.currentTimeMillis());}
-        else {speaking=false;if(voiceMode)handler.postDelayed(()->startListening(),500);}
+        ChatBrain.reply(text,answer->runOnUiThread(()->speakAnswer(answer)));
     }
+    private void speakAnswer(String answer){
+        if(answer==null||answer.trim().isEmpty())answer="I’m right here. Tell me a little more.";
+        speaking=true;listening=false;eyes.setMood(ChatBrain.emotionFor(answer));status.setText("PLANTSOUL is talking…");micBadge.setText("●  SPEAKING");
+        Locale lang=containsHindi(answer)?new Locale("hi","IN"):new Locale("en","IN");
+        int availability=tts.setLanguage(lang);
+        if(availability==TextToSpeech.LANG_MISSING_DATA||availability==TextToSpeech.LANG_NOT_SUPPORTED)tts.setLanguage(Locale.getDefault());
+        tts.setSpeechRate(.96f);tts.setPitch(1.08f);
+        tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+            public void onStart(String id){runOnUiThread(()->eyes.setMood(PlantFaceView.Mood.TALKING));}
+            public void onDone(String id){runOnUiThread(()->{speaking=false;eyes.setMood(PlantFaceView.Mood.HAPPY);status.setText("I’m listening…");micBadge.setText("●  LISTENING");handler.postDelayed(restartListening,250);});}
+            public void onError(String id){runOnUiThread(()->{speaking=false;handler.postDelayed(restartListening,500);});}
+        });
+        tts.speak(answer,TextToSpeech.QUEUE_FLUSH,null,"ps-"+System.currentTimeMillis());
+    }
+    private boolean containsHindi(String s){for(int i=0;i<s.length();i++)if(Character.UnicodeBlock.of(s.charAt(i))==Character.UnicodeBlock.DEVANAGARI)return true;return false;}
 
-    private void requestCamera(){if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.CAMERA},PERMISSIONS+1);return;}startCamera();}
     private void startCamera(){
+        if(cameraStarted||ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
         ListenableFuture<ProcessCameraProvider> future=ProcessCameraProvider.getInstance(this);
         future.addListener(()->{try{
-            ProcessCameraProvider provider=future.get();Preview preview=new Preview.Builder().build();preview.setSurfaceProvider(cameraPreview.getSurfaceProvider());
+            ProcessCameraProvider provider=future.get();
+            Preview preview=new Preview.Builder().build();preview.setSurfaceProvider(cameraPreview.getSurfaceProvider());
             ImageAnalysis analysis=new ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();
-            analysis.setAnalyzer(cameraExecutor,image->{android.media.Image media=image.getImage();if(media==null){image.close();return;}InputImage input=InputImage.fromMediaImage(media,image.getImageInfo().getRotationDegrees());faceDetector.process(input).addOnSuccessListener(faces->{if(!faces.isEmpty()){lastFaceAt=System.currentTimeMillis();runOnUiThread(()->{eyes.setMood(PlantFaceView.Mood.CURIOUS);hint.setText("I see someone there 💚");});}else if(System.currentTimeMillis()-lastFaceAt>3500){runOnUiThread(()->{if(!listening&&!speaking)eyes.setMood(PlantFaceView.Mood.IDLE);});}}).addOnCompleteListener(task->image.close());});
-            provider.unbindAll();provider.bindToLifecycle(this,CameraSelector.DEFAULT_FRONT_CAMERA,preview,analysis);cameraOn=true;hint.setText("Camera awareness is on");eyes.setMood(PlantFaceView.Mood.CURIOUS);
-        }catch(Exception e){hint.setText("Could not start camera");}},ContextCompat.getMainExecutor(this));
+            analysis.setAnalyzer(cameraExecutor,image->{android.media.Image media=image.getImage();if(media==null){image.close();return;}InputImage input=InputImage.fromMediaImage(media,image.getImageInfo().getRotationDegrees());faceDetector.process(input).addOnSuccessListener(faces->{if(!faces.isEmpty()){lastFaceAt=System.currentTimeMillis();Face f=faces.get(0);float smile=f.getSmilingProbability()==null?0:f.getSmilingProbability();runOnUiThread(()->{if(!speaking&&!listening){eyes.setMood(smile>.65?PlantFaceView.Mood.HAPPY:PlantFaceView.Mood.CURIOUS);status.setText("Oh hi! I can see you 💚");}});}else if(System.currentTimeMillis()-lastFaceAt>4500){runOnUiThread(()->{if(!speaking&&!listening)eyes.setMood(PlantFaceView.Mood.IDLE);});}}).addOnCompleteListener(task->image.close());});
+            provider.unbindAll();provider.bindToLifecycle(this,CameraSelector.DEFAULT_FRONT_CAMERA,preview,analysis);cameraStarted=true;cameraBadge.setText("●  CAMERA ON");
+        }catch(Exception e){runOnUiThread(()->cameraBadge.setText("CAMERA UNAVAILABLE"));}},ContextCompat.getMainExecutor(this));
     }
-    private void stopCamera(){try{ProcessCameraProvider.getInstance(this).get().unbindAll();}catch(Exception ignored){}cameraOn=false;hint.setText("Camera awareness paused");}
-    @Override public void onSensorChanged(SensorEvent e){if(e.sensor.getType()==Sensor.TYPE_ACCELEROMETER)eyes.reactToMotion(e.values[0],e.values[1]);if(e.sensor.getType()==Sensor.TYPE_GYROSCOPE)eyes.reactToRotation(e.values[0],e.values[1]);}
+
+    @Override public void onSensorChanged(SensorEvent e){
+        if(e.sensor.getType()==Sensor.TYPE_ACCELEROMETER)eyes.reactToMotion(e.values[0],e.values[1]);
+        else if(e.sensor.getType()==Sensor.TYPE_GYROSCOPE)eyes.reactToRotation(e.values[0],e.values[1]);
+        else if(e.sensor.getType()==Sensor.TYPE_LIGHT)eyes.setAmbientLight(e.values[0]);
+        else if(e.sensor.getType()==Sensor.TYPE_PROXIMITY)eyes.setNearby(e.values[0]<e.sensor.getMaximumRange());
+    }
     @Override public void onAccuracyChanged(Sensor s,int a){}
-    @Override protected void onResume(){super.onResume();if(accel!=null)sensors.registerListener(this,accel,SensorManager.SENSOR_DELAY_GAME);if(gyro!=null)sensors.registerListener(this,gyro,SensorManager.SENSOR_DELAY_GAME);}
-    @Override protected void onPause(){super.onPause();sensors.unregisterListener(this);if(recognizer!=null)recognizer.cancel();listening=false;}
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){if(r==PERMISSIONS)startListening();if(r==PERMISSIONS+1)startCamera();}}
-    @Override protected void onDestroy(){if(recognizer!=null)recognizer.destroy();if(tts!=null)tts.shutdown();if(cameraExecutor!=null)cameraExecutor.shutdown();if(faceDetector!=null)faceDetector.close();super.onDestroy();}
+    private void registerAvailableSensors(){
+        for(int type:new int[]{Sensor.TYPE_ACCELEROMETER,Sensor.TYPE_GYROSCOPE,Sensor.TYPE_LIGHT,Sensor.TYPE_PROXIMITY,Sensor.TYPE_ROTATION_VECTOR,Sensor.TYPE_GAME_ROTATION_VECTOR,Sensor.TYPE_LINEAR_ACCELERATION,Sensor.TYPE_GRAVITY,Sensor.TYPE_STEP_DETECTOR}){
+            Sensor s=sensors.getDefaultSensor(type);if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);
+        }
+    }
+    @Override protected void onResume(){super.onResume();if(sensors!=null)registerAvailableSensors();if(ready)beginCompanion();}
+    @Override protected void onPause(){super.onPause();if(sensors!=null)sensors.unregisterListener(this);handler.removeCallbacks(restartListening);if(recognizer!=null){recognizer.cancel();listening=false;}try{ProcessCameraProvider.getInstance(this).get().unbindAll();}catch(Exception ignored){}cameraStarted=false;}
+    @Override public void onRequestPermissionsResult(int r,String[]p,int[]g){super.onRequestPermissionsResult(r,p,g);permissionRequestPending=false;if(hasBothPermissions())beginCompanion();else{status.setText("Camera and microphone permission are needed for automatic companion mode");}}
+    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(recognizer!=null)recognizer.destroy();if(tts!=null)tts.shutdown();if(cameraExecutor!=null)cameraExecutor.shutdown();if(faceDetector!=null)faceDetector.close();super.onDestroy();}
 }
