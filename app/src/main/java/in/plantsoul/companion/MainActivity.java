@@ -2,6 +2,7 @@ package in.plantsoul.companion;
 
 import android.Manifest;
 import android.app.*;
+import androidx.activity.ComponentActivity;
 import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -23,7 +24,7 @@ import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends Activity implements SensorEventListener {
+public class MainActivity extends ComponentActivity implements SensorEventListener {
     private PlantFaceView eyes;
     private TextView hint;
     private TextToSpeech tts;
