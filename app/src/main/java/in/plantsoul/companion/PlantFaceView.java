@@ -3,63 +3,61 @@ package in.plantsoul.companion;
 import android.content.Context;
 import android.graphics.*;
 import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
 
 public class PlantFaceView extends View {
-    public enum Mood { IDLE, LISTENING, THINKING, TALKING, HAPPY, CURIOUS, SLEEPY, SURPRISED }
-    private final Paint p = new Paint(3);
-    private final HandlerTick tick = new HandlerTick();
-    private Mood mood = Mood.IDLE;
-    private long lastBlink = System.currentTimeMillis();
-    private boolean blink = false;
-    private float gazeX = 0f, gazeY = 0f, tilt = 0f;
-    private final RectF face = new RectF();
-
-    public PlantFaceView(Context c) { super(c); setLayerType(View.LAYER_TYPE_SOFTWARE, null); tick.run(); }
-    public void setMood(Mood m) { mood = m; invalidate(); }
-    public void reactToMotion(float x, float y) { gazeX = Math.max(-10, Math.min(10, x * 2)); gazeY = Math.max(-7, Math.min(7, y * 2)); tilt = x * 0.018f; invalidate(); }
-
-    @Override protected void onDraw(Canvas c) {
-        super.onDraw(c);
-        float w=getWidth(), h=getHeight(), cx=w/2f, cy=h/2f;
-        c.save(); c.translate(cx, cy); c.rotate(Math.max(-5,Math.min(5,tilt*40)));
-        float potW=Math.min(w*.78f, 430), potH=Math.min(h*.62f, 360);
-        float top= -potH*.20f;
-        p.setColor(Color.rgb(112,190,153)); p.setShadowLayer(24,0,15,0x33000000);
-        RectF body=new RectF(-potW/2,top,potW/2,top+potH);
-        c.drawRoundRect(body,58,58,p); p.clearShadowLayer();
-        p.setColor(Color.rgb(91,164,130)); c.drawRoundRect(new RectF(-potW/2+18,top+potH-42,potW/2-18,top+potH-14),16,16,p);
-        // soil and simple leaves
-        p.setColor(Color.rgb(91,65,48)); c.drawOval(new RectF(-potW*.36f,top-34,potW*.36f,top+12),p);
-        drawLeaf(c,-42,top-70,-75); drawLeaf(c,8,top-105,10); drawLeaf(c,54,top-70,65);
-        // glossy black screen
-        face.set(-potW*.39f,top+potH*.20f,potW*.39f,top+potH*.70f);
-        p.setColor(Color.rgb(13,22,23)); p.setShadowLayer(10,0,5,0x44000000); c.drawRoundRect(face,46,46,p); p.clearShadowLayer();
-        float eyeY=face.centerY()-8, eyeGap=potW*.19f, eyeW=potW*.075f, eyeH=potH*.10f;
-        boolean closed = blink || mood==Mood.SLEEPY;
-        p.setColor(Color.rgb(195,255,224)); p.setStrokeWidth(7); p.setStrokeCap(Paint.Cap.ROUND);
-        if(closed) {
-            c.drawLine(-eyeGap-eyeW/2,eyeY,-eyeGap+eyeW/2,eyeY,p); c.drawLine(eyeGap-eyeW/2,eyeY,eyeGap+eyeW/2,eyeY,p);
-        } else {
-            c.drawOval(new RectF(-eyeGap-eyeW/2+gazeX,eyeY-eyeH/2+gazeY,-eyeGap+eyeW/2+gazeX,eyeY+eyeH/2+gazeY),p);
-            c.drawOval(new RectF(eyeGap-eyeW/2+gazeX,eyeY-eyeH/2+gazeY,eyeGap+eyeW/2+gazeX,eyeY+eyeH/2+gazeY),p);
-        }
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(6); p.setColor(Color.rgb(195,255,224));
-        float my=eyeY+eyeH*.95f;
-        if(mood==Mood.HAPPY) c.drawArc(new RectF(-28,my-7,28,my+32),10,160,false,p);
-        else if(mood==Mood.SURPRISED) { p.setStyle(Paint.Style.FILL); c.drawOval(new RectF(-9,my+2,9,my+26),p); }
-        else if(mood==Mood.TALKING) { p.setStyle(Paint.Style.FILL); c.drawRoundRect(new RectF(-13,my+3,13,my+23),9,9,p); }
-        else if(mood==Mood.SLEEPY) c.drawArc(new RectF(-25,my+3,25,my+25),190,160,false,p);
-        else c.drawArc(new RectF(-22,my+2,22,my+22),15,150,false,p);
-        p.setStyle(Paint.Style.FILL);
-        if(mood==Mood.HAPPY || mood==Mood.LISTENING) { p.setColor(0x66ff9b9b); c.drawCircle(-eyeGap-17,eyeY+35,9,p); c.drawCircle(eyeGap+17,eyeY+35,9,p); }
-        c.restore();
+    public enum Mood { IDLE, LISTENING, THINKING, TALKING, HAPPY, CURIOUS, SLEEPY, SURPRISED, LOVE }
+    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private Mood mood=Mood.IDLE;
+    private long lastBlink=System.currentTimeMillis();
+    private float blink=0f,gazeX=0f,gazeY=0f,tilt=0f,voiceLevel=0f;
+    private float breath=0f,look=0f;
+    private final Runnable animator=new Runnable(){public void run(){long now=System.currentTimeMillis();float since=(now-lastBlink)/1000f;if(since>4.2f){blink=1f; if(since>4.34f){lastBlink=now;blink=0f;}}else if(since>4.05f)blink=(since-4.05f)/.15f;else blink=0f;breath=(float)Math.sin(now/850.0)*.018f;look=(float)Math.sin(now/1900.0)*.025f;voiceLevel*=.82f;invalidate();handler.postDelayed(this,16);}};
+    public PlantFaceView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);handler.post(animator);}
+    public void setMood(Mood m){mood=m;invalidate();}
+    public void cycleMood(){Mood[] a=Mood.values();mood=a[(mood.ordinal()+1)%a.length];invalidate();}
+    public void setVoiceLevel(float v){voiceLevel=Math.min(1f,Math.max(0f,v/12f));}
+    public void reactToMotion(float x,float y){gazeX=Math.max(-.22f,Math.min(.22f,x/24f));gazeY=Math.max(-.15f,Math.min(.15f,y/30f));tilt=Math.max(-.035f,Math.min(.035f,x/180f));}
+    public void reactToRotation(float x,float y){gazeX=Math.max(-.24f,Math.min(.24f,gazeX+y*.008f));gazeY=Math.max(-.16f,Math.min(.16f,gazeY+x*.008f));}
+    @Override protected void onDraw(Canvas c){
+        super.onDraw(c);float w=getWidth(),h=getHeight(),cx=w/2f,cy=h/2f;
+        c.save();c.translate(cx,cy);c.rotate((float)Math.toDegrees(tilt));
+        float scale=Math.min(w/430f,h/760f);c.scale(scale,scale);
+        float eyeY=-24+breath*120, gap=105, eyeW=116, eyeH=150;
+        float widen=1f,open=1f;
+        if(mood==Mood.HAPPY||mood==Mood.LOVE){eyeH=105;eyeY-=10;}
+        if(mood==Mood.SLEEPY)open=.18f;
+        if(mood==Mood.SURPRISED){eyeW=128;eyeH=175;}
+        if(mood==Mood.THINKING){gazeX=.13f;gazeY=-.09f;}
+        if(mood==Mood.CURIOUS){gazeX=-.08f;gazeY=-.08f;widen=1.13f;}
+        if(mood==Mood.LISTENING){eyeW=122;eyeH=164;}
+        float lid=Math.max(.05f,Math.min(1f,1f-blink))*open;
+        drawEye(c,-gap,eyeY,eyeW*widen,eyeH*lid);
+        drawEye(c,gap,eyeY,eyeW*widen,eyeH*lid);
+        if(mood==Mood.HAPPY||mood==Mood.LOVE){p.setColor(0xffff9cae);p.setAlpha(155);c.drawCircle(-gap-64,eyeY+90,13,p);c.drawCircle(gap+64,eyeY+90,13,p);p.setAlpha(255);}
+        if(mood==Mood.LOVE){drawHeart(c,0,eyeY+205,18);}
+        // Tiny breathing / talking mouth, kept secondary to the eyes.
+        p.setColor(0xffb9f6d0);p.setStrokeWidth(7);p.setStrokeCap(Paint.Cap.ROUND);p.setStyle(Paint.Style.STROKE);
+        float mouthY=eyeY+205;
+        if(mood==Mood.TALKING){p.setStyle(Paint.Style.FILL);float r=5+voiceLevel*17;c.drawOval(new RectF(-r,mouthY-r*1.25f,r,mouthY+r*1.25f),p);}
+        else if(mood==Mood.HAPPY||mood==Mood.LOVE)c.drawArc(new RectF(-24,mouthY-12,24,mouthY+19),8,164,false,p);
+        else if(mood==Mood.SURPRISED){p.setStyle(Paint.Style.FILL);c.drawCircle(0,mouthY+2,10,p);}
+        else if(mood==Mood.SLEEPY)c.drawLine(-13,mouthY,13,mouthY,p);
+        else c.drawArc(new RectF(-15,mouthY-5,15,mouthY+12),12,155,false,p);
+        p.setStyle(Paint.Style.FILL);c.restore();
     }
-    private void drawLeaf(Canvas c,float x,float y,float angle) {
-        c.save(); c.rotate(angle,x,y); p.setColor(Color.rgb(53,137,91));
-        c.drawOval(new RectF(x-17,y-43,x+17,y+10),p); p.setColor(Color.rgb(133,211,155)); p.setStrokeWidth(2);
-        c.drawLine(x,y-36,x,y+2,p); c.restore();
+    private void drawEye(Canvas c,float x,float y,float ew,float eh){
+        if(eh<5){p.setColor(0xffbaffd6);p.setStrokeWidth(9);p.setStrokeCap(Paint.Cap.ROUND);c.drawLine(x-ew*.42f,y,x+ew*.42f,y,p);return;}
+        RectF outer=new RectF(x-ew/2-10,y-eh/2-12,x+ew/2+10,y+eh/2+12);
+        p.setColor(0xff183b30);p.setShadowLayer(25,0,8,0x99000000);c.drawRoundRect(outer,75,75,p);p.clearShadowLayer();
+        RectF inner=new RectF(x-ew/2,y-eh/2,x+ew/2,y+eh/2);
+        p.setColor(0xffbaffd6);c.drawRoundRect(inner,65,65,p);
+        float px=x+gazeX*150+look*40,py=y+gazeY*110;
+        p.setColor(0xff163d31);c.drawOval(new RectF(px-27,py-36,px+27,py+36),p);
+        p.setColor(Color.WHITE);c.drawCircle(px-9,py-17,9,p);c.drawCircle(px+12,py+10,4,p);
+        p.setColor(0x3373dca4);c.drawRoundRect(new RectF(inner.left+8,inner.top+8,inner.right-8,inner.top+25),20,20,p);
     }
-    private class HandlerTick implements Runnable {
-        public void run(){ long now=System.currentTimeMillis(); blink=(now-lastBlink>3900 && now-lastBlink<4050); if(now-lastBlink>4100)lastBlink=now; invalidate(); postDelayed(this,100); }
-    }
+    private void drawHeart(Canvas c,float x,float y,float s){p.setColor(0xffff8eaa);Path path=new Path();path.moveTo(x,y+s);path.cubicTo(x-s*2,y-s/2,x-s,y-s*1.7f,x,y-s*.65f);path.cubicTo(x+s,y-s*1.7f,x+s*2,y-s/2,x,y+s);c.drawPath(path,p);}
 }
