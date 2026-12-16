@@ -98,5 +98,7 @@ MIT/Apache/BSD code is not permission-free in the literal sense; retain required
 - The active provider is still the built-in rule-based fallback. This is an architectural foundation, not yet ChatGPT-style AI.
 - The Android CI workflow now also runs on pushes to this integration branch.
 - No local LLM/JNI runtime, model downloader, streaming token UI, or offline Whisper pipeline has been integrated yet.
-- No APK from this integration branch has yet been built or physically tested on the Redmi Note 10.
+- GitHub Actions run `49868779535` completed successfully for commit `c41dab4927ea36b7e54b8ff1b839a406e1c6bdda`.
+- The workflow produced `plantsoul-debug-apk` (APK extracted and confirmed as an Android package; approximately 41 MB). This is a debug build, not a release-signed APK.
+- APK has not been installed or physically tested on the Redmi Note 10; device runtime, performance and voice behaviour remain unverified.
 - `main` remains untouched; DenBrain and DotFlow remain untouched.
