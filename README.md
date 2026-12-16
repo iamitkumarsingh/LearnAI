@@ -1,21 +1,25 @@
 # PLANTSOUL
 
-A small, cute Android plant-pot companion prototype for the Xiaomi Redmi Note 10.
+A native Android prototype for a cute, expressive plant-pot desk companion, initially targeted at the Xiaomi Redmi Note 10.
 
-## First prototype scope
-- Animated expressive face (idle, blink, listening, thinking, talking, happy, curious and sleepy).
-- Text chat and tap-to-talk voice input.
-- Spoken responses using Android text-to-speech.
-- Configurable AI chat endpoint and model.
-- Local conversation history and simple explicit memory.
-- Phone sensor reactions: accelerometer and gyroscope for movement/tilt; camera-based presence experiments can be added behind explicit permission.
-- Keep the microphone inactive until the user taps to talk in this prototype.
+## Included in v0.1.0
+- Custom-drawn animated planter character with blinking and happy/listening/thinking/talking/sleepy/curious/surprised expressions.
+- Type-to-chat with a tiny built-in offline demo conversation brain.
+- Optional configurable chat-completions endpoint for richer AI conversations.
+- Android speech recognition (tap-to-talk) and Android text-to-speech.
+- Accelerometer and gyroscope reactions.
+- No third-party Android runtime libraries. UI, drawing, sensors, speech APIs, networking and storage use Android platform APIs and Java standard APIs.
+- No camera access in this first APK; it is intentionally deferred rather than requesting an unused camera permission.
 
-## Build
-The GitHub Actions workflow builds a debug APK and uploads it as the `plantsoul-debug-apk` artifact. Open **Actions → Build PLANTSOUL Android APK → Run workflow** (or push a commit to main), then download the artifact from the completed run.
+## Build APK
+The Actions workflow uses a hosted GitHub runner and Android Gradle Plugin/Gradle to compile the app. Open **Actions → Build PLANTSOUL Android APK** and download `plantsoul-debug-apk` after a successful run.
 
-## Privacy and safety
-Camera and microphone access must be permission-gated and clearly user-initiated. No continuous recording. Keep the phone intact; do not modify or seal its battery. This is a prototype, not a production-ready always-on assistant.
+## Important boundaries
+- A truly zero-dependency Android app is not possible: it runs on Android and must be built with Android tooling. This project avoids third-party runtime libraries and copied open-source application code.
+- Speech recognition and spoken output call Android system APIs. Actual recognition/voice availability depends on a speech-recognition and TTS service installed on the phone; those services may be supplied by the device vendor or another provider.
+- The offline demo brain is local and does not send messages anywhere. For open-ended generative AI, configure an AI-compatible endpoint; messages then leave the phone and are processed by that endpoint. No provider is bundled or required for the demo.
+- Camera presence sensing, background wake-word listening, waterproof enclosure integration and long-term companion memory are not included in this initial prototype.
+- Keep the phone intact, ventilated and completely isolated from water, soil and heat.
 
-## AI service
-The app needs an internet connection and a user-configured compatible AI endpoint/API key. No paid or free AI quota is bundled with the app.
+## Source licence
+The project source is offered under MIT. This does not grant rights to Android, device firmware, installed speech engines, build tools or any separately configured AI service.
