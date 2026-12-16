@@ -1,6 +1,6 @@
 # PLANTSOUL Conversational AI Integration Plan
 
-Status: architecture approved; implementation not yet started.
+Status: provider-neutral conversation foundation implemented; local LLM runtime not yet integrated.
 Target repository: iamitkumarsingh/LearnAI
 Target branch: integration/plantsoul-conversational-ai
 Base: main (a00debd8170fdb7514e998057e2bc9a0a723e762)
@@ -92,4 +92,11 @@ MIT/Apache/BSD code is not permission-free in the literal sense; retain required
 - M7: merge to main only after acceptance tests and user review.
 
 ## Current state
-Only this planning document is being committed at M0. No new AI engine has been integrated, no APK has been rebuilt, and no physical-device test has been performed by this commit.
+- Added `ChatMessage`, `ChatProvider`, `ConversationController`, and `RuleBasedFallbackProvider` on the integration branch.
+- Routed voice turns in `MainActivity` through the controller while preserving the existing speech, TTS, camera, face detection and sensor paths.
+- The controller keeps a bounded, in-memory message window (system persona + recent turns); it is not persistent memory.
+- The active provider is still the built-in rule-based fallback. This is an architectural foundation, not yet ChatGPT-style AI.
+- The Android CI workflow now also runs on pushes to this integration branch.
+- No local LLM/JNI runtime, model downloader, streaming token UI, or offline Whisper pipeline has been integrated yet.
+- No APK from this integration branch has yet been built or physically tested on the Redmi Note 10.
+- `main` remains untouched; DenBrain and DotFlow remain untouched.
