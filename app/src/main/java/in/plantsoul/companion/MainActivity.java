@@ -32,6 +32,7 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
     private PreviewView cameraPreview;
     private ExecutorService cameraExecutor;
     private FaceDetector faceDetector;
+    private ConversationController conversation;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean ready=false, listening=false, speaking=false, cameraStarted=false, permissionRequestPending=false;
     private long lastFaceAt=0, lastSpeechAt=0;
@@ -47,6 +48,7 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
         FaceDetectorOptions opts=new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL).enableTracking().build();
         faceDetector=FaceDetection.getClient(opts);
         buildUi();
+        conversation=new ConversationController(new RuleBasedFallbackProvider());
         tts=new TextToSpeech(this,result->{if(result==TextToSpeech.SUCCESS){tts.setSpeechRate(.96f);tts.setPitch(1.08f);ready=true;beginCompanion();}});
         if(SpeechRecognizer.isRecognitionAvailable(this))recognizer=SpeechRecognizer.createSpeechRecognizer(this);
     }
@@ -106,7 +108,10 @@ public class MainActivity extends ComponentActivity implements SensorEventListen
 
     private void handleUtterance(String text){
         eyes.setMood(PlantFaceView.Mood.THINKING);
-        ChatBrain.reply(text,answer->runOnUiThread(()->speakAnswer(answer)));
+        conversation.send(text,new ChatProvider.Listener(){
+            @Override public void onResponse(String answer){runOnUiThread(()->speakAnswer(answer));}
+            @Override public void onError(Throwable error){runOnUiThread(()->speakAnswer("I’m sorry, I had trouble understanding that. Could you try again?"));}
+        });
     }
     private void speakAnswer(String answer){
         if(answer==null||answer.trim().isEmpty())answer="I’m right here. Tell me a little more.";
